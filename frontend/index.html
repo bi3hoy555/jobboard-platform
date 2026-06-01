@@ -1,0 +1,170 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8"/>
+  <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+  <title>JobBoard Egypt — Find Your Dream Job</title>
+  <link rel="stylesheet" href="css/style.css"/>
+</head>
+<body>
+
+<!-- NAVBAR -->
+<nav class="navbar">
+  <div class="nav-container">
+    <a href="index.html" class="logo">💼 JobBoard</a>
+    <div class="nav-links" id="navLinks">
+      <a href="index.html">Home</a>
+      <a href="pages/jobs.html">Browse Jobs</a>
+      <span id="authLinks">
+        <a href="pages/login.html" class="btn-outline">Login</a>
+        <a href="pages/register.html" class="btn-primary">Sign Up</a>
+      </span>
+      <span id="userLinks" style="display:none">
+        <a href="pages/dashboard.html">Dashboard</a>
+        <a href="#" onclick="logout()" class="btn-outline">Logout</a>
+      </span>
+    </div>
+  </div>
+</nav>
+
+<!-- HERO -->
+<section class="hero">
+  <div class="hero-content">
+    <h1>Find Your <span class="highlight">Dream Job</span> Today</h1>
+    <p>Thousands of opportunities from top companies across Egypt and the Arab world.</p>
+    <div class="search-box">
+      <input type="text" id="heroSearch" placeholder="Job title, skill, or keyword..." />
+      <input type="text" id="heroLocation" placeholder="Location..." />
+      <button onclick="searchJobs()" class="btn-primary">Search Jobs</button>
+    </div>
+  </div>
+</section>
+
+<!-- STATS -->
+<section class="stats">
+  <div class="stats-container">
+    <div class="stat-card">
+      <h2 id="statJobs">0</h2>
+      <p>Active Jobs</p>
+    </div>
+    <div class="stat-card">
+      <h2 id="statCompanies">0</h2>
+      <p>Companies</p>
+    </div>
+    <div class="stat-card">
+      <h2 id="statCandidates">0</h2>
+      <p>Job Seekers</p>
+    </div>
+    <div class="stat-card">
+      <h2 id="statApplications">0</h2>
+      <p>Applications</p>
+    </div>
+  </div>
+</section>
+
+<!-- FEATURED JOBS -->
+<section class="featured-jobs">
+  <div class="container">
+    <h2 class="section-title">Latest Jobs</h2>
+    <div class="jobs-grid" id="jobsGrid">
+      <div class="loading">Loading jobs...</div>
+    </div>
+    <div style="text-align:center; margin-top:32px">
+      <a href="pages/jobs.html" class="btn-primary">View All Jobs →</a>
+    </div>
+  </div>
+</section>
+
+<!-- CATEGORIES -->
+<section class="categories">
+  <div class="container">
+    <h2 class="section-title">Browse by Category</h2>
+    <div class="categories-grid">
+      <div class="category-card" onclick="browseCategory('Technology')">💻 Technology</div>
+      <div class="category-card" onclick="browseCategory('Marketing')">📢 Marketing</div>
+      <div class="category-card" onclick="browseCategory('Design')">🎨 Design</div>
+      <div class="category-card" onclick="browseCategory('Finance')">💰 Finance</div>
+      <div class="category-card" onclick="browseCategory('Healthcare')">🏥 Healthcare</div>
+      <div class="category-card" onclick="browseCategory('Education')">📚 Education</div>
+      <div class="category-card" onclick="browseCategory('Engineering')">⚙️ Engineering</div>
+      <div class="category-card" onclick="browseCategory('Sales')">📊 Sales</div>
+    </div>
+  </div>
+</section>
+
+<!-- FOOTER -->
+<footer class="footer">
+  <div class="container">
+    <p>© 2026 JobBoard Egypt — Built with Node.js, Express & MongoDB</p>
+    <p>By <a href="https://github.com/bi3hoy555" target="_blank">Bishoy Ibrahim</a></p>
+  </div>
+</footer>
+
+<script src="js/api.js"></script>
+<script src="js/auth.js"></script>
+<script>
+  // Load stats
+  async function loadStats() {
+    try {
+      const res = await fetch(`${API_URL}/jobs/stats`);
+      const data = await res.json();
+      if (data.success) {
+        document.getElementById('statJobs').textContent = data.stats.totalJobs;
+        document.getElementById('statCompanies').textContent = data.stats.totalEmployers;
+        document.getElementById('statCandidates').textContent = data.stats.totalJobseekers;
+        document.getElementById('statApplications').textContent = data.stats.totalApplications;
+      }
+    } catch (err) { console.log(err); }
+  }
+
+  // Load latest jobs
+  async function loadJobs() {
+    try {
+      const res = await fetch(`${API_URL}/jobs?limit=6`);
+      const data = await res.json();
+      const grid = document.getElementById('jobsGrid');
+      if (data.jobs && data.jobs.length > 0) {
+        grid.innerHTML = data.jobs.map(job => `
+          <div class="job-card" onclick="window.location='pages/job-detail.html?id=${job._id}'">
+            <div class="job-card-header">
+              <div class="company-logo">${job.employer?.companyName?.[0] || '🏢'}</div>
+              <div>
+                <h3>${job.title}</h3>
+                <p class="company-name">${job.employer?.companyName || job.employer?.name}</p>
+              </div>
+            </div>
+            <div class="job-meta">
+              <span class="tag">📍 ${job.location}</span>
+              <span class="tag">${job.type}</span>
+              ${job.isRemote ? '<span class="tag remote">🌐 Remote</span>' : ''}
+            </div>
+            <div class="job-footer">
+              <span class="category-tag">${job.category}</span>
+              ${job.salaryMin ? `<span class="salary">${job.salaryMin.toLocaleString()} ${job.salaryCurrency}</span>` : ''}
+            </div>
+          </div>
+        `).join('');
+      } else {
+        grid.innerHTML = '<p style="text-align:center;color:#888">No jobs available yet.</p>';
+      }
+    } catch (err) {
+      document.getElementById('jobsGrid').innerHTML = '<p style="text-align:center;color:#888">Could not load jobs.</p>';
+    }
+  }
+
+  function searchJobs() {
+    const search = document.getElementById('heroSearch').value;
+    const location = document.getElementById('heroLocation').value;
+    window.location = `pages/jobs.html?search=${search}&location=${location}`;
+  }
+
+  function browseCategory(cat) {
+    window.location = `pages/jobs.html?category=${cat}`;
+  }
+
+  loadStats();
+  loadJobs();
+  checkAuth();
+</script>
+</body>
+</html>

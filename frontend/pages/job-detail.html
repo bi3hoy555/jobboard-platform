@@ -1,0 +1,161 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8"/>
+  <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+  <title>Job Detail — JobBoard</title>
+  <link rel="stylesheet" href="../css/style.css"/>
+  <style>
+    .job-detail { max-width: 900px; margin: 40px auto; padding: 0 24px; }
+    .job-header { background: #fff; border: 1px solid #e2e8f0; border-radius: 16px; padding: 32px; margin-bottom: 24px; }
+    .job-header-top { display: flex; gap: 20px; align-items: flex-start; margin-bottom: 20px; }
+    .big-logo { width: 72px; height: 72px; border-radius: 14px; background: #2563eb; color: #fff; display: flex; align-items: center; justify-content: center; font-size: 2rem; font-weight: 800; flex-shrink: 0; }
+    .job-header h1 { font-size: 1.6rem; margin-bottom: 6px; }
+    .job-actions { display: flex; gap: 12px; flex-wrap: wrap; }
+    .job-body { background: #fff; border: 1px solid #e2e8f0; border-radius: 16px; padding: 32px; }
+    .job-body h3 { font-size: 1.1rem; margin: 24px 0 12px; color: #0f172a; }
+    .job-body p, .job-body li { color: #444; line-height: 1.7; font-size: 0.95rem; }
+    .job-body ul { padding-left: 20px; }
+    .skills-list { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
+    .skill-tag { background: #eff6ff; color: #2563eb; padding: 6px 14px; border-radius: 20px; font-size: 0.85rem; font-weight: 500; }
+    .apply-modal { display: none; position: fixed; top: 0; left: 0; width: 100%; height: 100%; background: rgba(0,0,0,0.5); z-index: 200; }
+    .apply-modal-content { background: #fff; max-width: 500px; margin: 80px auto; border-radius: 16px; padding: 32px; }
+  </style>
+</head>
+<body>
+<nav class="navbar">
+  <div class="nav-container">
+    <a href="../index.html" class="logo">💼 JobBoard</a>
+    <div class="nav-links" id="navLinks">
+      <a href="../index.html">Home</a>
+      <a href="jobs.html">Browse Jobs</a>
+      <span id="authLinks">
+        <a href="login.html" class="btn-outline">Login</a>
+        <a href="register.html" class="btn-primary">Sign Up</a>
+      </span>
+      <span id="userLinks" style="display:none">
+        <a href="dashboard.html">Dashboard</a>
+        <a href="#" onclick="logout()" class="btn-outline">Logout</a>
+      </span>
+    </div>
+  </div>
+</nav>
+
+<div class="job-detail" id="jobDetail">
+  <div class="loading">Loading job...</div>
+</div>
+
+<!-- Apply Modal -->
+<div class="apply-modal" id="applyModal">
+  <div class="apply-modal-content">
+    <h2 style="margin-bottom:20px">Apply for this Job</h2>
+    <div id="applyAlert" class="alert" style="display:none"></div>
+    <div class="form-group">
+      <label>Cover Letter</label>
+      <textarea id="coverLetter" placeholder="Tell the employer why you're a great fit..." rows="5"></textarea>
+    </div>
+    <div style="display:flex;gap:12px">
+      <button onclick="submitApplication()" class="btn-primary" style="flex:1">Submit Application</button>
+      <button onclick="closeModal()" class="btn-outline">Cancel</button>
+    </div>
+  </div>
+</div>
+
+<script src="../js/api.js"></script>
+<script src="../js/auth.js"></script>
+<script>
+  const jobId = new URLSearchParams(window.location.search).get('id');
+  let jobData = null;
+
+  async function loadJob() {
+    try {
+      const data = await apiRequest(`/jobs/${jobId}`);
+      if (!data.success) { document.getElementById('jobDetail').innerHTML = '<p>Job not found.</p>'; return; }
+      jobData = data.job;
+      const job = data.job;
+      const user = JSON.parse(localStorage.getItem('user') || 'null');
+
+      document.title = `${job.title} — JobBoard`;
+      document.getElementById('jobDetail').innerHTML = `
+        <a href="jobs.html" style="color:#2563eb;font-size:0.9rem">← Back to Jobs</a>
+        <div class="job-header" style="margin-top:16px">
+          <div class="job-header-top">
+            <div class="big-logo">${job.employer?.companyName?.[0] || '🏢'}</div>
+            <div style="flex:1">
+              <h1>${job.title}</h1>
+              <p style="color:#6b7280;font-size:1rem">${job.employer?.companyName || job.employer?.name} • ${job.location}</p>
+              <div class="job-meta" style="margin-top:12px">
+                <span class="tag">${job.type}</span>
+                ${job.isRemote ? '<span class="tag remote">🌐 Remote</span>' : ''}
+                <span class="tag">${job.category}</span>
+                ${job.experience ? `<span class="tag">${job.experience} level</span>` : ''}
+              </div>
+            </div>
+            ${job.salaryMin ? `<div style="text-align:right"><div style="font-size:1.3rem;font-weight:800;color:#10b981">${job.salaryMin.toLocaleString()} EGP</div><div style="color:#6b7280;font-size:0.8rem">per month</div></div>` : ''}
+          </div>
+          <div class="job-actions">
+            ${user?.role === 'jobseeker' ? `<button onclick="openApplyModal()" class="btn-primary" style="padding:12px 28px">Apply Now</button>` : ''}
+            ${user?.role === 'jobseeker' ? `<button onclick="saveJob()" class="btn-outline">🔖 Save Job</button>` : ''}
+            ${!user ? `<a href="login.html" class="btn-primary" style="padding:12px 28px">Login to Apply</a>` : ''}
+          </div>
+        </div>
+        <div class="job-body">
+          <h3>Job Description</h3>
+          <p>${job.description}</p>
+          ${job.requirements?.length ? `<h3>Requirements</h3><ul>${job.requirements.map(r => `<li>${r}</li>`).join('')}</ul>` : ''}
+          ${job.responsibilities?.length ? `<h3>Responsibilities</h3><ul>${job.responsibilities.map(r => `<li>${r}</li>`).join('')}</ul>` : ''}
+          ${job.skills?.length ? `<h3>Required Skills</h3><div class="skills-list">${job.skills.map(s => `<span class="skill-tag">${s}</span>`).join('')}</div>` : ''}
+          ${job.deadline ? `<h3>Application Deadline</h3><p>${formatDate(job.deadline)}</p>` : ''}
+          <div style="margin-top:24px;padding-top:24px;border-top:1px solid #e2e8f0;color:#6b7280;font-size:0.85rem">
+            Posted ${formatDate(job.createdAt)} • ${job.views} views • ${job.applicationsCount} applicants
+          </div>
+        </div>
+      `;
+    } catch (err) {
+      document.getElementById('jobDetail').innerHTML = '<p>Error loading job.</p>';
+    }
+  }
+
+  function openApplyModal() {
+    const user = requireAuth('jobseeker');
+    if (!user) return;
+    document.getElementById('applyModal').style.display = 'block';
+  }
+
+  function closeModal() {
+    document.getElementById('applyModal').style.display = 'none';
+  }
+
+  async function submitApplication() {
+    const coverLetter = document.getElementById('coverLetter').value;
+    try {
+      const token = localStorage.getItem('token');
+      const res = await fetch(`${API_URL}/jobs/${jobId}/apply`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${token}` },
+        body: JSON.stringify({ coverLetter }),
+      });
+      const data = await res.json();
+      if (data.success) {
+        showAlert('Application submitted successfully! 🎉', 'success', 'applyAlert');
+        setTimeout(() => closeModal(), 2000);
+      } else {
+        showAlert(data.message, 'error', 'applyAlert');
+      }
+    } catch (err) {
+      showAlert('Error submitting application.', 'error', 'applyAlert');
+    }
+  }
+
+  async function saveJob() {
+    const user = requireAuth('jobseeker');
+    if (!user) return;
+    const data = await apiRequest(`/jobs/${jobId}/save`, 'POST', null, true);
+    alert(data.message);
+  }
+
+  loadJob();
+  checkAuth();
+</script>
+</body>
+</html>

@@ -1,0 +1,424 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8"/>
+  <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+  <title>Dashboard — JobBoard</title>
+  <link rel="stylesheet" href="../css/style.css"/>
+</head>
+<body>
+<nav class="navbar">
+  <div class="nav-container">
+    <a href="../index.html" class="logo">💼 JobBoard</a>
+    <div class="nav-links">
+      <a href="../index.html">Home</a>
+      <a href="jobs.html">Browse Jobs</a>
+      <a href="#" onclick="logout()" class="btn-outline">Logout</a>
+    </div>
+  </div>
+</nav>
+
+<div class="dashboard">
+  <!-- SIDEBAR -->
+  <div class="sidebar" id="sidebar"></div>
+
+  <!-- MAIN -->
+  <div class="main-content">
+    <div id="alert" class="alert" style="display:none"></div>
+    <div id="dashboardContent">
+      <div class="loading">Loading dashboard...</div>
+    </div>
+  </div>
+</div>
+
+<script src="../js/api.js"></script>
+<script src="../js/auth.js"></script>
+<script>
+  const user = requireAuth();
+  if (!user) throw new Error('Not logged in');
+
+  // Build sidebar based on role
+  function buildSidebar() {
+    const links = {
+      jobseeker: [
+        { href: '#', label: '🏠 Overview', section: 'overview' },
+        { href: '#', label: '📋 My Applications', section: 'applications' },
+        { href: '#', label: '🔖 Saved Jobs', section: 'saved' },
+        { href: '#', label: '👤 Profile', section: 'profile' },
+      ],
+      employer: [
+        { href: '#', label: '🏠 Overview', section: 'overview' },
+        { href: '#', label: '💼 My Jobs', section: 'myjobs' },
+        { href: '#', label: '➕ Post a Job', section: 'postjob' },
+        { href: '#', label: '👤 Profile', section: 'profile' },
+      ],
+      admin: [
+        { href: '#', label: '🏠 Overview', section: 'overview' },
+        { href: '#', label: '💼 All Jobs', section: 'myjobs' },
+        { href: '#', label: '➕ Post a Job', section: 'postjob' },
+        { href: '#', label: '👤 Profile', section: 'profile' },
+      ],
+    };
+
+    const sidebar = document.getElementById('sidebar');
+    sidebar.innerHTML = `
+      <div style="padding:16px 24px;border-bottom:1px solid #e2e8f0;margin-bottom:8px">
+        <div style="font-weight:700">${user.name}</div>
+        <div style="font-size:0.8rem;color:#6b7280;text-transform:capitalize">${user.role}</div>
+      </div>
+      ${(links[user.role] || links.jobseeker).map(l => `
+        <a href="#" onclick="loadSection('${l.section}')" id="nav-${l.section}">${l.label}</a>
+      `).join('')}
+    `;
+  }
+
+  function setActive(section) {
+    document.querySelectorAll('.sidebar a').forEach(a => a.classList.remove('active'));
+    const el = document.getElementById(`nav-${section}`);
+    if (el) el.classList.add('active');
+  }
+
+  async function loadSection(section) {
+    setActive(section);
+    const content = document.getElementById('dashboardContent');
+    content.innerHTML = '<div class="loading">Loading...</div>';
+
+    if (section === 'overview') await loadOverview();
+    else if (section === 'applications') await loadApplications();
+    else if (section === 'saved') await loadSavedJobs();
+    else if (section === 'myjobs') await loadMyJobs();
+    else if (section === 'postjob') renderPostJob();
+    else if (section === 'profile') await loadProfile();
+  }
+
+  // OVERVIEW
+  async function loadOverview() {
+    const content = document.getElementById('dashboardContent');
+    if (user.role === 'jobseeker') {
+      const appData = await apiRequest('/applications/my', 'GET', null, true);
+      const meData = await apiRequest('/auth/me', 'GET', null, true);
+      const apps = appData.applications || [];
+      content.innerHTML = `
+        <h2 class="page-title">Welcome back, ${user.name}! 👋</h2>
+        <div class="cards-row">
+          <div class="info-card"><div class="num">${apps.length}</div><div class="label">Total Applications</div></div>
+          <div class="info-card"><div class="num">${apps.filter(a => a.status === 'pending').length}</div><div class="label">Pending</div></div>
+          <div class="info-card"><div class="num">${apps.filter(a => a.status === 'shortlisted').length}</div><div class="label">Shortlisted</div></div>
+          <div class="info-card"><div class="num">${meData.user?.savedJobs?.length || 0}</div><div class="label">Saved Jobs</div></div>
+        </div>
+        <h3 style="margin-bottom:16px">Recent Applications</h3>
+        <div class="table-container">
+          <table>
+            <thead><tr><th>Job</th><th>Company</th><th>Applied</th><th>Status</th></tr></thead>
+            <tbody>
+              ${apps.slice(0, 5).map(a => `
+                <tr>
+                  <td><a href="job-detail.html?id=${a.job?._id}" style="color:#2563eb;font-weight:600">${a.job?.title || 'N/A'}</a></td>
+                  <td>${a.job?.employer?.companyName || 'N/A'}</td>
+                  <td>${formatDate(a.appliedAt)}</td>
+                  <td>${getStatusBadge(a.status)}</td>
+                </tr>
+              `).join('') || '<tr><td colspan="4" style="text-align:center;color:#6b7280">No applications yet. <a href="jobs.html" style="color:#2563eb">Browse jobs</a></td></tr>'}
+            </tbody>
+          </table>
+        </div>
+      `;
+    } else {
+      const jobsData = await apiRequest('/jobs/my', 'GET', null, true);
+      const statsData = await apiRequest('/jobs/stats');
+      const jobs = jobsData.jobs || [];
+      content.innerHTML = `
+        <h2 class="page-title">Employer Dashboard 🏢</h2>
+        <div class="cards-row">
+          <div class="info-card"><div class="num">${jobs.length}</div><div class="label">Total Jobs Posted</div></div>
+          <div class="info-card"><div class="num">${jobs.filter(j => j.status === 'active').length}</div><div class="label">Active Jobs</div></div>
+          <div class="info-card"><div class="num">${jobs.reduce((a, j) => a + j.applicationsCount, 0)}</div><div class="label">Total Applications</div></div>
+          <div class="info-card"><div class="num">${jobs.reduce((a, j) => a + j.views, 0)}</div><div class="label">Total Views</div></div>
+        </div>
+        <h3 style="margin-bottom:16px">Your Jobs</h3>
+        <div class="table-container">
+          <table>
+            <thead><tr><th>Title</th><th>Applications</th><th>Views</th><th>Status</th><th>Actions</th></tr></thead>
+            <tbody>
+              ${jobs.slice(0, 5).map(j => `
+                <tr>
+                  <td><strong>${j.title}</strong></td>
+                  <td>${j.applicationsCount}</td>
+                  <td>${j.views}</td>
+                  <td>${getStatusBadge(j.status)}</td>
+                  <td><a href="applications.html?jobId=${j._id}" style="color:#2563eb;font-size:0.85rem">View Apps</a></td>
+                </tr>
+              `).join('') || '<tr><td colspan="5" style="text-align:center;color:#6b7280">No jobs posted yet.</td></tr>'}
+            </tbody>
+          </table>
+        </div>
+      `;
+    }
+  }
+
+  // APPLICATIONS (jobseeker)
+  async function loadApplications() {
+    const data = await apiRequest('/applications/my', 'GET', null, true);
+    const apps = data.applications || [];
+    document.getElementById('dashboardContent').innerHTML = `
+      <h2 class="page-title">My Applications</h2>
+      <div class="table-container">
+        <table>
+          <thead><tr><th>Job</th><th>Company</th><th>Type</th><th>Applied</th><th>Status</th><th>Actions</th></tr></thead>
+          <tbody>
+            ${apps.map(a => `
+              <tr>
+                <td><a href="job-detail.html?id=${a.job?._id}" style="color:#2563eb;font-weight:600">${a.job?.title || 'N/A'}</a></td>
+                <td>${a.job?.employer?.companyName || 'N/A'}</td>
+                <td>${a.job?.type || 'N/A'}</td>
+                <td>${formatDate(a.appliedAt)}</td>
+                <td>${getStatusBadge(a.status)}</td>
+                <td>
+                  ${a.status !== 'withdrawn' ? `<button onclick="withdrawApp('${a._id}')" class="btn-danger" style="font-size:0.78rem;padding:4px 10px">Withdraw</button>` : ''}
+                </td>
+              </tr>
+            `).join('') || '<tr><td colspan="6" style="text-align:center;color:#6b7280;padding:40px">No applications yet. <a href="jobs.html" style="color:#2563eb">Browse jobs</a></td></tr>'}
+          </tbody>
+        </table>
+      </div>
+    `;
+  }
+
+  async function withdrawApp(id) {
+    if (!confirm('Withdraw this application?')) return;
+    const data = await apiRequest(`/applications/${id}/withdraw`, 'PUT', null, true);
+    if (data.success) { showAlert('Application withdrawn.', 'success'); loadApplications(); }
+    else showAlert(data.message, 'error');
+  }
+
+  // SAVED JOBS
+  async function loadSavedJobs() {
+    const data = await apiRequest('/auth/me', 'GET', null, true);
+    const saved = data.user?.savedJobs || [];
+    document.getElementById('dashboardContent').innerHTML = `
+      <h2 class="page-title">Saved Jobs</h2>
+      ${saved.length ? `
+        <div class="jobs-grid">
+          ${saved.map(job => `
+            <div class="job-card" onclick="window.location='job-detail.html?id=${job._id}'">
+              <h3>${job.title}</h3>
+              <p style="color:#6b7280">${job.location} • ${job.type}</p>
+            </div>
+          `).join('')}
+        </div>
+      ` : '<p style="color:#6b7280">No saved jobs yet. <a href="jobs.html" style="color:#2563eb">Browse jobs</a></p>'}
+    `;
+  }
+
+  // MY JOBS (employer)
+  async function loadMyJobs() {
+    const data = await apiRequest('/jobs/my', 'GET', null, true);
+    const jobs = data.jobs || [];
+    document.getElementById('dashboardContent').innerHTML = `
+      <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:24px">
+        <h2 class="page-title" style="margin:0">My Jobs</h2>
+        <button onclick="loadSection('postjob')" class="btn-primary">+ Post New Job</button>
+      </div>
+      <div class="table-container">
+        <table>
+          <thead><tr><th>Title</th><th>Category</th><th>Applications</th><th>Views</th><th>Status</th><th>Actions</th></tr></thead>
+          <tbody>
+            ${jobs.map(j => `
+              <tr>
+                <td><strong>${j.title}</strong><br><small style="color:#6b7280">${j.location}</small></td>
+                <td>${j.category}</td>
+                <td>${j.applicationsCount}</td>
+                <td>${j.views}</td>
+                <td>${getStatusBadge(j.status)}</td>
+                <td style="display:flex;gap:6px;flex-wrap:wrap">
+                  <a href="applications.html?jobId=${j._id}" style="color:#2563eb;font-size:0.82rem;white-space:nowrap">📋 Apps</a>
+                  <button onclick="toggleJobStatus('${j._id}','${j.status}')" style="font-size:0.78rem;padding:4px 8px;border:none;cursor:pointer;border-radius:4px;background:${j.status === 'active' ? '#fee2e2' : '#d1fae5'};color:${j.status === 'active' ? '#991b1b' : '#065f46'}">${j.status === 'active' ? 'Close' : 'Reopen'}</button>
+                  <button onclick="deleteJob('${j._id}')" class="btn-danger" style="font-size:0.78rem;padding:4px 8px">Delete</button>
+                </td>
+              </tr>
+            `).join('') || '<tr><td colspan="6" style="text-align:center;color:#6b7280;padding:40px">No jobs posted yet.</td></tr>'}
+          </tbody>
+        </table>
+      </div>
+    `;
+  }
+
+  async function toggleJobStatus(id, currentStatus) {
+    const newStatus = currentStatus === 'active' ? 'closed' : 'active';
+    const data = await apiRequest(`/jobs/${id}`, 'PUT', { status: newStatus }, true);
+    if (data.success) { showAlert('Job status updated.', 'success'); loadMyJobs(); }
+    else showAlert(data.message, 'error');
+  }
+
+  async function deleteJob(id) {
+    if (!confirm('Delete this job? This will also delete all applications.')) return;
+    const data = await apiRequest(`/jobs/${id}`, 'DELETE', null, true);
+    if (data.success) { showAlert('Job deleted.', 'success'); loadMyJobs(); }
+    else showAlert(data.message, 'error');
+  }
+
+  // POST JOB
+  function renderPostJob() {
+    document.getElementById('dashboardContent').innerHTML = `
+      <h2 class="page-title">Post a New Job</h2>
+      <div style="max-width:700px;background:#fff;border:1px solid #e2e8f0;border-radius:16px;padding:32px">
+        <div id="postAlert" class="alert" style="display:none"></div>
+        <div style="display:grid;grid-template-columns:1fr 1fr;gap:16px">
+          <div class="form-group" style="grid-column:1/-1">
+            <label>Job Title *</label>
+            <input type="text" id="jobTitle" placeholder="e.g. Backend Developer"/>
+          </div>
+          <div class="form-group">
+            <label>Category *</label>
+            <select id="jobCategory">
+              <option value="">Select category</option>
+              <option>Technology</option><option>Marketing</option><option>Design</option>
+              <option>Finance</option><option>Healthcare</option><option>Education</option>
+              <option>Engineering</option><option>Sales</option><option>HR</option><option>Other</option>
+            </select>
+          </div>
+          <div class="form-group">
+            <label>Job Type *</label>
+            <select id="jobType">
+              <option value="full-time">Full Time</option>
+              <option value="part-time">Part Time</option>
+              <option value="contract">Contract</option>
+              <option value="freelance">Freelance</option>
+              <option value="internship">Internship</option>
+            </select>
+          </div>
+          <div class="form-group">
+            <label>Location *</label>
+            <input type="text" id="jobLocation" placeholder="Cairo, Egypt"/>
+          </div>
+          <div class="form-group">
+            <label>Experience Level</label>
+            <select id="jobExperience">
+              <option value="">Any</option>
+              <option value="entry">Entry</option>
+              <option value="junior">Junior</option>
+              <option value="mid">Mid</option>
+              <option value="senior">Senior</option>
+              <option value="lead">Lead</option>
+            </select>
+          </div>
+          <div class="form-group">
+            <label>Min Salary (EGP)</label>
+            <input type="number" id="salaryMin" placeholder="e.g. 5000"/>
+          </div>
+          <div class="form-group">
+            <label>Max Salary (EGP)</label>
+            <input type="number" id="salaryMax" placeholder="e.g. 10000"/>
+          </div>
+          <div class="form-group" style="grid-column:1/-1">
+            <label>Description *</label>
+            <textarea id="jobDesc" rows="5" placeholder="Describe the job role..."></textarea>
+          </div>
+          <div class="form-group" style="grid-column:1/-1">
+            <label>Requirements (one per line)</label>
+            <textarea id="jobReq" rows="4" placeholder="Bachelor's degree in CS&#10;3+ years experience&#10;Strong communication skills"></textarea>
+          </div>
+          <div class="form-group" style="grid-column:1/-1">
+            <label>Required Skills (comma separated)</label>
+            <input type="text" id="jobSkills" placeholder="Node.js, MongoDB, Express.js, REST API"/>
+          </div>
+          <div class="form-group" style="display:flex;align-items:center;gap:8px">
+            <input type="checkbox" id="isRemote" style="width:auto"/>
+            <label style="margin:0">Remote position</label>
+          </div>
+        </div>
+        <button onclick="postJob()" class="btn-primary" style="width:100%;padding:14px;font-size:1rem;margin-top:8px">Post Job</button>
+      </div>
+    `;
+  }
+
+  async function postJob() {
+    const title = document.getElementById('jobTitle').value;
+    const category = document.getElementById('jobCategory').value;
+    const type = document.getElementById('jobType').value;
+    const location = document.getElementById('jobLocation').value;
+    const description = document.getElementById('jobDesc').value;
+
+    if (!title || !category || !location || !description) {
+      return showAlert('Please fill all required fields.', 'error', 'postAlert');
+    }
+
+    const reqText = document.getElementById('jobReq').value;
+    const skillsText = document.getElementById('jobSkills').value;
+
+    const body = {
+      title, category, type, location, description,
+      experience: document.getElementById('jobExperience').value || undefined,
+      salaryMin: document.getElementById('salaryMin').value || undefined,
+      salaryMax: document.getElementById('salaryMax').value || undefined,
+      isRemote: document.getElementById('isRemote').checked,
+      requirements: reqText ? reqText.split('\n').filter(r => r.trim()) : [],
+      skills: skillsText ? skillsText.split(',').map(s => s.trim()).filter(s => s) : [],
+      status: 'active',
+    };
+
+    const data = await apiRequest('/jobs', 'POST', body, true);
+    if (data.success) {
+      showAlert('Job posted successfully! 🎉', 'success', 'postAlert');
+      setTimeout(() => loadSection('myjobs'), 1500);
+    } else {
+      showAlert(data.message, 'error', 'postAlert');
+    }
+  }
+
+  // PROFILE
+  async function loadProfile() {
+    const data = await apiRequest('/auth/me', 'GET', null, true);
+    const u = data.user;
+    document.getElementById('dashboardContent').innerHTML = `
+      <h2 class="page-title">My Profile</h2>
+      <div style="max-width:600px;background:#fff;border:1px solid #e2e8f0;border-radius:16px;padding:32px">
+        <div id="profileAlert" class="alert" style="display:none"></div>
+        <div class="form-group"><label>Full Name</label><input type="text" id="pName" value="${u.name || ''}"/></div>
+        <div class="form-group"><label>Phone</label><input type="text" id="pPhone" value="${u.phone || ''}"/></div>
+        <div class="form-group"><label>Location</label><input type="text" id="pLocation" value="${u.location || ''}"/></div>
+        ${user.role === 'jobseeker' ? `
+          <div class="form-group"><label>Professional Title</label><input type="text" id="pTitle" value="${u.title || ''}" placeholder="e.g. Backend Developer"/></div>
+          <div class="form-group"><label>Bio</label><textarea id="pBio" rows="3">${u.bio || ''}</textarea></div>
+          <div class="form-group"><label>Skills (comma separated)</label><input type="text" id="pSkills" value="${(u.skills || []).join(', ')}"/></div>
+          <div class="form-group"><label>Experience Level</label>
+            <select id="pExp">
+              ${['entry','junior','mid','senior','lead'].map(e => `<option value="${e}" ${u.experience === e ? 'selected' : ''}>${e}</option>`).join('')}
+            </select>
+          </div>
+        ` : `
+          <div class="form-group"><label>Company Name</label><input type="text" id="pCompany" value="${u.companyName || ''}"/></div>
+          <div class="form-group"><label>Company Website</label><input type="text" id="pWebsite" value="${u.companyWebsite || ''}"/></div>
+          <div class="form-group"><label>Industry</label><input type="text" id="pIndustry" value="${u.industry || ''}"/></div>
+        `}
+        <button onclick="updateProfile()" class="btn-primary" style="width:100%;padding:14px">Save Changes</button>
+      </div>
+    `;
+  }
+
+  async function updateProfile() {
+    const body = {
+      name: document.getElementById('pName').value,
+      phone: document.getElementById('pPhone').value,
+      location: document.getElementById('pLocation').value,
+    };
+    if (user.role === 'jobseeker') {
+      body.title = document.getElementById('pTitle').value;
+      body.bio = document.getElementById('pBio').value;
+      body.skills = document.getElementById('pSkills').value.split(',').map(s => s.trim()).filter(s => s);
+      body.experience = document.getElementById('pExp').value;
+    } else {
+      body.companyName = document.getElementById('pCompany').value;
+      body.companyWebsite = document.getElementById('pWebsite').value;
+      body.industry = document.getElementById('pIndustry').value;
+    }
+    const data = await apiRequest('/auth/me', 'PUT', body, true);
+    if (data.success) showAlert('Profile updated! ✅', 'success', 'profileAlert');
+    else showAlert(data.message, 'error', 'profileAlert');
+  }
+
+  buildSidebar();
+  loadSection('overview');
+</script>
+</body>
+</html>

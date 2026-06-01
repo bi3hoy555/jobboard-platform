@@ -1,0 +1,156 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8"/>
+  <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+  <title>Browse Jobs — JobBoard</title>
+  <link rel="stylesheet" href="../css/style.css"/>
+</head>
+<body>
+<nav class="navbar">
+  <div class="nav-container">
+    <a href="../index.html" class="logo">💼 JobBoard</a>
+    <div class="nav-links" id="navLinks">
+      <a href="../index.html">Home</a>
+      <a href="jobs.html" class="active">Browse Jobs</a>
+      <span id="authLinks">
+        <a href="login.html" class="btn-outline">Login</a>
+        <a href="register.html" class="btn-primary">Sign Up</a>
+      </span>
+      <span id="userLinks" style="display:none">
+        <a href="dashboard.html">Dashboard</a>
+        <a href="#" onclick="logout()" class="btn-outline">Logout</a>
+      </span>
+    </div>
+  </div>
+</nav>
+
+<div class="container" style="padding-top:40px;padding-bottom:60px">
+  <h1 style="font-size:2rem;margin-bottom:24px">Browse Jobs</h1>
+
+  <!-- FILTERS -->
+  <div class="filters-bar">
+    <input type="text" id="searchInput" placeholder="Search jobs..." value=""/>
+    <input type="text" id="locationInput" placeholder="Location..."/>
+    <select id="categoryFilter">
+      <option value="">All Categories</option>
+      <option>Technology</option><option>Marketing</option><option>Design</option>
+      <option>Finance</option><option>Healthcare</option><option>Education</option>
+      <option>Engineering</option><option>Sales</option><option>HR</option><option>Other</option>
+    </select>
+    <select id="typeFilter">
+      <option value="">All Types</option>
+      <option value="full-time">Full Time</option>
+      <option value="part-time">Part Time</option>
+      <option value="contract">Contract</option>
+      <option value="freelance">Freelance</option>
+      <option value="internship">Internship</option>
+    </select>
+    <select id="experienceFilter">
+      <option value="">All Levels</option>
+      <option value="entry">Entry</option>
+      <option value="junior">Junior</option>
+      <option value="mid">Mid</option>
+      <option value="senior">Senior</option>
+      <option value="lead">Lead</option>
+    </select>
+    <button onclick="loadJobs(1)" class="btn-primary">Filter</button>
+    <button onclick="clearFilters()" class="btn-outline">Clear</button>
+  </div>
+
+  <div id="resultsInfo" style="color:#6b7280;margin-bottom:16px;font-size:0.9rem"></div>
+
+  <div class="jobs-grid" id="jobsGrid">
+    <div class="loading">Loading jobs...</div>
+  </div>
+
+  <div class="pagination" id="pagination"></div>
+</div>
+
+<script src="../js/api.js"></script>
+<script src="../js/auth.js"></script>
+<script>
+  let currentPage = 1;
+
+  // Read URL params
+  const params = new URLSearchParams(window.location.search);
+  if (params.get('search')) document.getElementById('searchInput').value = params.get('search');
+  if (params.get('location')) document.getElementById('locationInput').value = params.get('location');
+  if (params.get('category')) document.getElementById('categoryFilter').value = params.get('category');
+
+  async function loadJobs(page = 1) {
+    currentPage = page;
+    const search = document.getElementById('searchInput').value;
+    const location = document.getElementById('locationInput').value;
+    const category = document.getElementById('categoryFilter').value;
+    const type = document.getElementById('typeFilter').value;
+    const experience = document.getElementById('experienceFilter').value;
+
+    let query = `?page=${page}&limit=12`;
+    if (search) query += `&search=${search}`;
+    if (location) query += `&location=${location}`;
+    if (category) query += `&category=${category}`;
+    if (type) query += `&type=${type}`;
+    if (experience) query += `&experience=${experience}`;
+
+    try {
+      const data = await apiRequest(`/jobs${query}`);
+      const grid = document.getElementById('jobsGrid');
+      document.getElementById('resultsInfo').textContent = `Showing ${data.jobs?.length || 0} of ${data.total || 0} jobs`;
+
+      if (data.jobs && data.jobs.length > 0) {
+        grid.innerHTML = data.jobs.map(job => `
+          <div class="job-card" onclick="window.location='job-detail.html?id=${job._id}'">
+            <div class="job-card-header">
+              <div class="company-logo">${job.employer?.companyName?.[0] || '🏢'}</div>
+              <div>
+                <h3>${job.title}</h3>
+                <p class="company-name">${job.employer?.companyName || job.employer?.name || 'Company'}</p>
+              </div>
+            </div>
+            <div class="job-meta">
+              <span class="tag">📍 ${job.location}</span>
+              <span class="tag">${job.type}</span>
+              ${job.isRemote ? '<span class="tag remote">🌐 Remote</span>' : ''}
+              ${job.experience ? `<span class="tag">${job.experience}</span>` : ''}
+            </div>
+            <div class="job-footer">
+              <span class="category-tag">${job.category}</span>
+              ${job.salaryMin ? `<span class="salary">${job.salaryMin.toLocaleString()} EGP</span>` : '<span style="color:#6b7280;font-size:0.85rem">Negotiable</span>'}
+            </div>
+          </div>
+        `).join('');
+        renderPagination(data.pages, page);
+      } else {
+        grid.innerHTML = '<div style="grid-column:1/-1;text-align:center;padding:60px;color:#6b7280"><h3>No jobs found</h3><p>Try different search terms</p></div>';
+        document.getElementById('pagination').innerHTML = '';
+      }
+    } catch (err) {
+      document.getElementById('jobsGrid').innerHTML = '<p style="text-align:center;color:#ef4444">Error loading jobs.</p>';
+    }
+  }
+
+  function renderPagination(pages, current) {
+    const el = document.getElementById('pagination');
+    if (pages <= 1) { el.innerHTML = ''; return; }
+    let html = '';
+    for (let i = 1; i <= pages; i++) {
+      html += `<button class="${i === current ? 'active' : ''}" onclick="loadJobs(${i})">${i}</button>`;
+    }
+    el.innerHTML = html;
+  }
+
+  function clearFilters() {
+    document.getElementById('searchInput').value = '';
+    document.getElementById('locationInput').value = '';
+    document.getElementById('categoryFilter').value = '';
+    document.getElementById('typeFilter').value = '';
+    document.getElementById('experienceFilter').value = '';
+    loadJobs(1);
+  }
+
+  loadJobs();
+  checkAuth();
+</script>
+</body>
+</html>

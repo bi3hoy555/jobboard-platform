@@ -1,0 +1,168 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8"/>
+  <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+  <title>Applications — JobBoard</title>
+  <link rel="stylesheet" href="../css/style.css"/>
+</head>
+<body>
+<nav class="navbar">
+  <div class="nav-container">
+    <a href="../index.html" class="logo">💼 JobBoard</a>
+    <div class="nav-links">
+      <a href="dashboard.html">Dashboard</a>
+      <a href="#" onclick="logout()" class="btn-outline">Logout</a>
+    </div>
+  </div>
+</nav>
+
+<div class="container" style="padding-top:40px;padding-bottom:60px">
+  <a href="dashboard.html" style="color:#2563eb;font-size:0.9rem">← Back to Dashboard</a>
+  <h1 style="font-size:1.8rem;margin:16px 0 24px" id="pageTitle">Job Applications</h1>
+
+  <div id="alert" class="alert" style="display:none"></div>
+
+  <div class="filters-bar">
+    <select id="statusFilter" onchange="loadApplications()">
+      <option value="">All Statuses</option>
+      <option value="pending">Pending</option>
+      <option value="reviewed">Reviewed</option>
+      <option value="shortlisted">Shortlisted</option>
+      <option value="interviewed">Interviewed</option>
+      <option value="offered">Offered</option>
+      <option value="rejected">Rejected</option>
+    </select>
+  </div>
+
+  <div id="applicationsContainer">
+    <div class="loading">Loading applications...</div>
+  </div>
+</div>
+
+<!-- Status Update Modal -->
+<div id="statusModal" style="display:none;position:fixed;top:0;left:0;width:100%;height:100%;background:rgba(0,0,0,0.5);z-index:200">
+  <div style="background:#fff;max-width:400px;margin:100px auto;border-radius:16px;padding:32px">
+    <h3 style="margin-bottom:20px">Update Application Status</h3>
+    <input type="hidden" id="modalAppId"/>
+    <div class="form-group">
+      <label>New Status</label>
+      <select id="modalStatus">
+        <option value="reviewed">Reviewed</option>
+        <option value="shortlisted">Shortlisted</option>
+        <option value="interviewed">Interviewed</option>
+        <option value="offered">Offered</option>
+        <option value="rejected">Rejected</option>
+      </select>
+    </div>
+    <div class="form-group">
+      <label>Notes (optional)</label>
+      <textarea id="modalNotes" rows="3" placeholder="Add notes about this applicant..."></textarea>
+    </div>
+    <div style="display:flex;gap:12px">
+      <button onclick="submitStatus()" class="btn-primary" style="flex:1">Update</button>
+      <button onclick="document.getElementById('statusModal').style.display='none'" class="btn-outline">Cancel</button>
+    </div>
+  </div>
+</div>
+
+<script src="../js/api.js"></script>
+<script src="../js/auth.js"></script>
+<script>
+  const user = requireAuth();
+  const jobId = new URLSearchParams(window.location.search).get('jobId');
+
+  async function loadApplications() {
+    const status = document.getElementById('statusFilter').value;
+    let endpoint = `/jobs/${jobId}/applications`;
+    if (status) endpoint += `?status=${status}`;
+
+    try {
+      const data = await apiRequest(endpoint, 'GET', null, true);
+      const container = document.getElementById('applicationsContainer');
+
+      if (!data.success) { container.innerHTML = '<p style="color:#ef4444">Error loading applications.</p>'; return; }
+
+      const apps = data.applications || [];
+      document.getElementById('pageTitle').textContent = `Applications (${apps.length})`;
+
+      if (apps.length === 0) {
+        container.innerHTML = '<p style="color:#6b7280;text-align:center;padding:40px">No applications yet.</p>';
+        return;
+      }
+
+      container.innerHTML = `
+        <div class="table-container">
+          <table>
+            <thead>
+              <tr>
+                <th>Applicant</th>
+                <th>Title</th>
+                <th>Experience</th>
+                <th>Skills</th>
+                <th>Applied</th>
+                <th>Status</th>
+                <th>Actions</th>
+              </tr>
+            </thead>
+            <tbody>
+              ${apps.map(a => `
+                <tr>
+                  <td>
+                    <strong>${a.applicant?.name || 'N/A'}</strong><br>
+                    <small style="color:#6b7280">${a.applicant?.email || ''}</small><br>
+                    <small style="color:#6b7280">${a.applicant?.phone || ''}</small>
+                  </td>
+                  <td>${a.applicant?.title || '—'}</td>
+                  <td>${a.applicant?.experience || '—'}</td>
+                  <td>
+                    <div style="display:flex;flex-wrap:wrap;gap:4px;max-width:200px">
+                      ${(a.applicant?.skills || []).slice(0, 3).map(s => `<span style="background:#eff6ff;color:#2563eb;padding:2px 8px;border-radius:12px;font-size:0.75rem">${s}</span>`).join('')}
+                    </div>
+                  </td>
+                  <td>${formatDate(a.appliedAt)}</td>
+                  <td>${getStatusBadge(a.status)}</td>
+                  <td>
+                    <div style="display:flex;flex-direction:column;gap:4px">
+                      <button onclick="openStatusModal('${a._id}','${a.status}')" class="btn-primary" style="font-size:0.78rem;padding:5px 10px">Update</button>
+                      ${a.coverLetter ? `<button onclick="alert('${a.coverLetter.replace(/'/g, "\\'")}')" style="font-size:0.78rem;padding:5px 10px;background:#f0fdf4;border:none;border-radius:6px;cursor:pointer;color:#065f46">Cover Letter</button>` : ''}
+                    </div>
+                  </td>
+                </tr>
+              `).join('')}
+            </tbody>
+          </table>
+        </div>
+      `;
+    } catch (err) {
+      document.getElementById('applicationsContainer').innerHTML = '<p style="color:#ef4444">Error loading applications.</p>';
+    }
+  }
+
+  function openStatusModal(appId, currentStatus) {
+    document.getElementById('modalAppId').value = appId;
+    document.getElementById('modalStatus').value = currentStatus;
+    document.getElementById('modalNotes').value = '';
+    document.getElementById('statusModal').style.display = 'block';
+  }
+
+  async function submitStatus() {
+    const id = document.getElementById('modalAppId').value;
+    const status = document.getElementById('modalStatus').value;
+    const notes = document.getElementById('modalNotes').value;
+
+    const data = await apiRequest(`/applications/${id}/status`, 'PUT', { status, notes }, true);
+    if (data.success) {
+      document.getElementById('statusModal').style.display = 'none';
+      showAlert('Status updated successfully.', 'success');
+      loadApplications();
+    } else {
+      showAlert(data.message, 'error');
+    }
+  }
+
+  if (!jobId) window.location.href = 'dashboard.html';
+  else loadApplications();
+</script>
+</body>
+</html>
